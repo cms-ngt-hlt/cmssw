@@ -95,9 +95,15 @@ def _closure(compact, full, maxEvents):
         if k not in indexf:
             continue
         jf = indexf[k]
-        nEv += 1
-        if maxEvents and nEv > maxEvents:
+        if maxEvents and nEv >= maxEvents:
             break
+        nEv += 1
+
+        if len(c["hltGeneralTrack_pt"][ic]) != len(f["hltGeneralTrack_pt"][jf]):
+            # the two files do not hold the same tracks: nothing else can be compared
+            nBadRef += 1
+            nBadCand += 1
+            continue
 
         vx, vy, vz, dXY, dZ = track_reference_point(
             c["hltGeneralTrack_dxyBS"][ic], c["hltGeneralTrack_dzBS"][ic],
@@ -124,9 +130,12 @@ def _closure(compact, full, maxEvents):
                 nBadCand += 1
                 break
 
-    print(f"events compared                         : {min(nEv, maxEvents) if maxEvents else nEv}")
+    print(f"events compared                         : {nEv}")
     print(f"worst reference-point difference (cm)   : {worstRef:.3g}  (events above 1e-3 cm: {nBadRef})")
     print(f"events whose rebuilt candidates differ  : {nBadCand}")
+    if nEv == 0:
+        print("no event in common between the two files")
+        return 1
     return 0 if (nBadRef == 0 and nBadCand == 0) else 1
 
 
