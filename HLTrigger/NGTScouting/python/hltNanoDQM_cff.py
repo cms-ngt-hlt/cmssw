@@ -61,6 +61,8 @@ hltNanoDQM = DQMEDAnalyzer("NanoAODDQM",
                 Plot1D('t0', 't0', 40, -1, 1, 'track t0'),
                 Plot1D('pfPdgId', 'pfPdgId', 501, -250.5, 250.5, 'pdgId of the PF candidate folded into the track (0 = none)'),
                 Plot1D('pfPtRatio', 'pfPtRatio', 40, 0, 2, 'pt of the PF candidate folded into the track / track pt'),
+                Plot1D('vertexIndex', 'vertexIndex', 51, -1, 101, 'index of the primary vertex of the track (-1 = none)'),
+                Plot1D('inFit', 'inFit', 2, 0, 2, 'track weight in the vertex fit >= 0.5'),
                 *_tpMatchPlots
             )
         ),

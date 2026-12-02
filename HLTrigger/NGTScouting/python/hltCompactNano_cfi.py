@@ -18,7 +18,9 @@ from HLTrigger.NGTScouting.hltTracks_cfi import hltGeneralTrackTable, hltGeneral
 # 2. Match the precision to the resolution: track eta, phi at 16 bits, chi2 at 8 bits, small integers.
 # 3. Fold the charged PF candidates into their track (hltPFCandidateTrackFoldingTable): the track
 #    table gets pfPdgId and pfPtRatio, hltPFCandidate only holds the candidates NOT on a track.
-# 4. Add the track covariance, only for the tracks of the first N primary vertices
+# 4. Add the track -> primary vertex link: hltGeneralTrack_vertexIndex (-1 if none) and
+#    hltGeneralTrack_inFit (weight in the vertex fit >= 0.5).
+# 5. Add the track covariance, only for the tracks of the first N primary vertices
 #    (hltGeneralTrackCovTable, N = maxVertices = 5).
 #
 # The full candidate list can be rebuilt with HLTrigger/NGTScouting/test/compactNanoTools.py.
@@ -67,6 +69,15 @@ hltPFCandidateTrackFoldingTable = cms.EDProducer("HLTPFCandidateTrackFoldingTabl
     skipNonExistingSrc = cms.bool(True),
 )
 
+# Track -> primary vertex link, two extension columns of hltGeneralTrack
+hltGeneralTrackVertexLinkTable = cms.EDProducer("HLTTrackVertexLinkTableProducer",
+    tracks = cms.InputTag("hltGeneralTracks"),
+    vertices = cms.InputTag("hltOfflinePrimaryVertices"),
+    tableName = cms.string("hltGeneralTrack"),
+    minFitWeight = cms.double(0.5),
+    skipNonExistingSrc = cms.bool(True),
+)
+
 # Covariance of the tracks of the first maxVertices primary vertices (Cholesky form, see the plugin).
 # One row per selected track; hltGeneralTrackCov_trackIndex points to the hltGeneralTrack row.
 hltGeneralTrackCovTable = cms.EDProducer("HLTTrackCovarianceTableProducer",
@@ -86,5 +97,6 @@ hltCompactTrackAndPFCandidateTables = cms.Sequence(
     + hltGeneralTrackCompactTable
     + hltGeneralTrackCompactExtTable
     + hltPFCandidateTrackFoldingTable
+    + hltGeneralTrackVertexLinkTable
     + hltGeneralTrackCovTable
 )

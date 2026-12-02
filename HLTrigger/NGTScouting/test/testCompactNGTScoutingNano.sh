@@ -4,7 +4,7 @@
 #   step2: re-run the HLT (NGTScouting menu), write the compact NANO and an EDM file with every product
 #   step3: from the same EDM file, write the full NANO tables (NANO:@Phase2HLT) as the reference
 #   checks:
-#     - the compact NANO has the new columns (incl. hltGeneralTrackCov) and not the dropped ones
+#     - the compact NANO has the new columns (vertex link, hltGeneralTrackCov) and not the dropped ones
 #     - closure: recomputed track reference point and rebuilt PF candidates against the full NANO
 #       (compactNanoTools.py, needs uproot); covariances positive definite, valid track indices
 #     - size report: bytes per event of the track and PF candidate branches in the two files
@@ -90,7 +90,8 @@ errors = []
 for b in ("hltGeneralTrack_pfPdgId", "hltGeneralTrack_pfPtRatio", "hltGeneralTrack_dxyBS", "hltGeneralTrack_dzBS",
           "hltBeamSpot_x0", "hltBeamSpot_y0", "hltBeamSpot_z0", "hltPFCandidate_pt", "hltPFCandidate_pdgId",
           "hltGeneralTrackCov_trackIndex", "hltGeneralTrackCov_vertexIndex", "hltGeneralTrackCov_s0",
-          "hltGeneralTrackCov_d4", "hltGeneralTrackCov_l43"):
+          "hltGeneralTrackCov_d4", "hltGeneralTrackCov_l43", "hltGeneralTrack_vertexIndex",
+          "hltGeneralTrack_inFit"):
     if b not in bc:
         errors.append(f"missing in the compact NANO: {b}")
 for b in ("hltGeneralTrack_vx", "hltGeneralTrack_vy", "hltGeneralTrack_vz", "hltGeneralTrack_dXY",

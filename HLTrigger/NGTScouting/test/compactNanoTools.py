@@ -6,6 +6,7 @@ In the compact layout
     one-row hltBeamSpot table (x0, y0, z0);
   - the charged PF candidates on a general track are folded into it (hltGeneralTrack_pfPdgId != 0,
     hltGeneralTrack_pfPtRatio); hltPFCandidate only holds the candidates that are not on a track;
+  - hltGeneralTrack_vertexIndex / _inFit link each track to its primary vertex (hltPrimaryVertex row);
   - hltGeneralTrackCov holds the covariance of the tracks of the first N primary vertices, as
     C = S L L^T S (see unpack_covariance); trackIndex points to the hltGeneralTrack row.
 
@@ -162,10 +163,12 @@ def _closure(compact, full, maxEvents):
     keyf = tf.arrays(["run", "luminosityBlock", "event"], library="np")
     indexf = {k: i for i, k in enumerate(zip(keyf["run"], keyf["luminosityBlock"], keyf["event"]))}
 
-    c = tc.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*", "hltBeamSpot_*", "hltGeneralTrackCov_*"],
+    c = tc.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*", "hltBeamSpot_*", "hltGeneralTrackCov_*",
+                               "hltPrimaryVertex_nTracks"],
                   library="np")
     hasCov = "hltGeneralTrackCov_s0" in c
-    nCov = nCovBad = 0
+    hasLink = "hltGeneralTrack_vertexIndex" in c
+    nCov = nCovBad = nVtx = nVtxBad = 0
     f = tf.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*"], library="np")
 
     nEv = nBadRef = nBadCand = 0
@@ -204,6 +207,15 @@ def _closure(compact, full, maxEvents):
                 nCovBad += int(np.sum(eig.min(axis=1) <= 0))
                 if idx.min() < 0 or idx.max() >= nTrk or len(np.unique(idx)) != len(idx):
                     nCovBad += 1
+        if hasLink and "hltPrimaryVertex_nTracks" in c:
+            # the tracks flagged inFit reproduce the vertex nTracks (stored as uint8 in NANO)
+            vidx = np.asarray(c["hltGeneralTrack_vertexIndex"][ic])
+            fit = np.asarray(c["hltGeneralTrack_inFit"][ic]) != 0
+            nt = np.asarray(c["hltPrimaryVertex_nTracks"][ic]).astype(np.int64)
+            counts = np.bincount(vidx[fit & (vidx >= 0)], minlength=len(nt))[:len(nt)]
+            nVtx += len(nt)
+            nVtxBad += int(np.sum((counts % 256) != (nt % 256)))
+            nVtxBad += int(np.any(vidx >= len(nt)))
 
         rebuilt = rebuild_pf_candidates(
             c["hltGeneralTrack_pt"][ic], c["hltGeneralTrack_eta"][ic], c["hltGeneralTrack_phi"][ic],
@@ -227,6 +239,9 @@ def _closure(compact, full, maxEvents):
     if hasCov:
         print(f"track covariances checked               : {nCov}, not positive definite or bad index: {nCovBad}")
         nBadCand += nCovBad
+    if hasLink:
+        print(f"vertices checked (inFit tracks = nTracks): {nVtx}, mismatches: {nVtxBad}")
+        nBadCand += nVtxBad
     if nEv == 0:
         print("no event in common between the two files")
         return 1
