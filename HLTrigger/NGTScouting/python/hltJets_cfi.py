@@ -11,7 +11,10 @@ hltPFCandidateTable = cms.EDProducer("SimplePFCandidateFlatTableProducer",
     extension = cms.bool(False),
     variables = cms.PSet(
       CandVars,
-      trackIndex = Var("trackRef().key()", "uint8", doc="track index")
+      # int16: there are O(2000) general tracks per event at 200 PU, uint8 wrapped modulo 256.
+      # NB: for PF muons the ref may point to a collection other than hltGeneralTracks;
+      # the compact NGTScouting flavour (hltPFCandidateTrackFoldingTable) checks the product id.
+      trackIndex = Var("? trackRef().isNonnull() ? trackRef().key() : -1", "int16", doc="index of the track in hltGeneralTrack, -1 if none")
     ),
   )
 

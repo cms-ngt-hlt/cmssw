@@ -317,7 +317,7 @@ hltNanoDQM = DQMEDAnalyzer("NanoAODDQM",
                 Plot1D('phi', 'phi', 20, -3.14159, 3.14159, 'pf candidate phi'),
                 Plot1D('eta', 'eta', 20, -4., 4., 'pf candidate eta'),
                 Plot1D('mass', 'mass', 20, 0, 5, 'pf candidate mass'),
-                Plot1D('trackIndex', 'trackIndex', 20, 0, 255, 'pf candidate track index'),
+                Plot1D('trackIndex', 'trackIndex', 50, -1, 2499, 'pf candidate track index (-1 = none)'),
                 Plot1D('pdgId', 'pdgId', 50, -250, 250, 'pf candidate pdgId'),
                 Plot1D('charge', 'charge', 5, -2, 3, 'pf candidate charge')
             )
