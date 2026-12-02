@@ -7,8 +7,9 @@ In the compact layout
   - the charged PF candidates on a general track are folded into it (hltGeneralTrack_pfPdgId != 0,
     hltGeneralTrack_pfPtRatio); hltPFCandidate only holds the candidates that are not on a track;
   - hltGeneralTrack_vertexIndex / _inFit link each track to its primary vertex (hltPrimaryVertex row);
-  - hltGeneralTrackCov holds the covariance of the tracks of the first N primary vertices, as
-    C = S L L^T S (see unpack_covariance); trackIndex points to the hltGeneralTrack row.
+  - hltGeneralTrackCov holds the covariance of the tracks of the first N primary vertices and of the
+    PF muon candidates, as C = S L L^T S (see unpack_covariance); trackIndex points to the
+    hltGeneralTrack row. hltMuonCov holds the covariance of every muon track, row i <-> hltMuon row i.
 
 Functions work on numpy arrays of ONE event, so they can be used from a PyROOT event loop
 (np.asarray(event.hltGeneralTrack_dxyBS)) as well as from uproot.
@@ -131,12 +132,19 @@ def unpack_covariance(s, d, l):
     return s[:, :, None] * R * s[:, None, :]
 
 
-def covariance_columns(arrays, i):
-    """(s, d, l) of event i from a dict of hltGeneralTrackCov_* arrays (uproot, library='np')."""
-    s = np.stack([arrays[f"hltGeneralTrackCov_s{k}"][i] for k in range(5)], axis=1)
-    d = np.stack([arrays[f"hltGeneralTrackCov_d{k}"][i] for k in range(1, 5)], axis=1)
-    l = np.stack([arrays[f"hltGeneralTrackCov_l{a}{b}"][i] for a, b in COV_OFFDIAG], axis=1)
+def covariance_columns(arrays, i, table="hltGeneralTrackCov"):
+    """(s, d, l) of event i from a dict of <table>_* arrays (uproot, library='np')."""
+    s = np.stack([arrays[f"{table}_s{k}"][i] for k in range(5)], axis=1)
+    d = np.stack([arrays[f"{table}_d{k}"][i] for k in range(1, 5)], axis=1)
+    l = np.stack([arrays[f"{table}_l{a}{b}"][i] for a, b in COV_OFFDIAG], axis=1)
     return s, d, l
+
+
+def _n_not_positive_definite(s, d, l):
+    if len(s) == 0:
+        return 0
+    eig = np.linalg.eigvalsh(unpack_covariance(s, d, l))
+    return int(np.sum(eig.min(axis=1) <= 0))
 
 
 def _charge_from_pdgId(pdgId):
@@ -164,11 +172,12 @@ def _closure(compact, full, maxEvents):
     indexf = {k: i for i, k in enumerate(zip(keyf["run"], keyf["luminosityBlock"], keyf["event"]))}
 
     c = tc.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*", "hltBeamSpot_*", "hltGeneralTrackCov_*",
-                               "hltPrimaryVertex_nTracks"],
+                               "hltMuonCov_*", "nhltMuon", "hltPrimaryVertex_nTracks"],
                   library="np")
     hasCov = "hltGeneralTrackCov_s0" in c
+    hasMuCov = "hltMuonCov_s0" in c
     hasLink = "hltGeneralTrack_vertexIndex" in c
-    nCov = nCovBad = nVtx = nVtxBad = 0
+    nCov = nCovBad = nMuCov = nMuCovBad = nVtx = nVtxBad = 0
     f = tf.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*"], library="np")
 
     nEv = nBadRef = nBadCand = 0
@@ -196,17 +205,21 @@ def _closure(compact, full, maxEvents):
         worstRef = max(worstRef, d)
         nBadRef += int(d > 1e-3)
 
+        nTrk = len(c["hltGeneralTrack_pt"][ic])
         if hasCov:
             # every matrix positive definite, every track index valid and used once
             idx = np.asarray(c["hltGeneralTrackCov_trackIndex"][ic])
-            nTrk = len(c["hltGeneralTrack_pt"][ic])
             if len(idx):
-                cov = unpack_covariance(*covariance_columns(c, ic))
-                eig = np.linalg.eigvalsh(cov)
                 nCov += len(idx)
-                nCovBad += int(np.sum(eig.min(axis=1) <= 0))
+                nCovBad += _n_not_positive_definite(*covariance_columns(c, ic))
                 if idx.min() < 0 or idx.max() >= nTrk or len(np.unique(idx)) != len(idx):
                     nCovBad += 1
+        if hasMuCov:
+            # one matrix per muon, all positive definite
+            nMu = int(c["nhltMuon"][ic]) if "nhltMuon" in c else len(c["hltMuonCov_s0"][ic])
+            nMuCov += len(c["hltMuonCov_s0"][ic])
+            nMuCovBad += _n_not_positive_definite(*covariance_columns(c, ic, "hltMuonCov"))
+            nMuCovBad += int(len(c["hltMuonCov_s0"][ic]) != nMu)
         if hasLink and "hltPrimaryVertex_nTracks" in c:
             # the tracks flagged inFit reproduce the vertex nTracks (stored as uint8 in NANO)
             vidx = np.asarray(c["hltGeneralTrack_vertexIndex"][ic])
@@ -239,6 +252,9 @@ def _closure(compact, full, maxEvents):
     if hasCov:
         print(f"track covariances checked               : {nCov}, not positive definite or bad index: {nCovBad}")
         nBadCand += nCovBad
+    if hasMuCov:
+        print(f"muon covariances checked                : {nMuCov}, not positive definite or wrong count: {nMuCovBad}")
+        nBadCand += nMuCovBad
     if hasLink:
         print(f"vertices checked (inFit tracks = nTracks): {nVtx}, mismatches: {nVtxBad}")
         nBadCand += nVtxBad

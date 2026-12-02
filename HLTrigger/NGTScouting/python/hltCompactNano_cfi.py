@@ -20,8 +20,9 @@ from HLTrigger.NGTScouting.hltTracks_cfi import hltGeneralTrackTable, hltGeneral
 #    table gets pfPdgId and pfPtRatio, hltPFCandidate only holds the candidates NOT on a track.
 # 4. Add the track -> primary vertex link: hltGeneralTrack_vertexIndex (-1 if none) and
 #    hltGeneralTrack_inFit (weight in the vertex fit >= 0.5).
-# 5. Add the track covariance, only for the tracks of the first N primary vertices
-#    (hltGeneralTrackCovTable, N = maxVertices = 5).
+# 5. Add the track covariance where it is needed: the general tracks of the first N primary
+#    vertices and of the PF muon candidates (hltGeneralTrackCov, N = maxVertices = 5), and every
+#    muon track (hltMuonCov, row i <-> hltMuon row i).
 #
 # The full candidate list can be rebuilt with HLTrigger/NGTScouting/test/compactNanoTools.py.
 ########################################################################################
@@ -78,11 +79,13 @@ hltGeneralTrackVertexLinkTable = cms.EDProducer("HLTTrackVertexLinkTableProducer
     skipNonExistingSrc = cms.bool(True),
 )
 
-# Covariance of the tracks of the first maxVertices primary vertices (Cholesky form, see the plugin).
-# One row per selected track; hltGeneralTrackCov_trackIndex points to the hltGeneralTrack row.
+# Covariance of the tracks of the first maxVertices primary vertices and of the PF muon candidates
+# (Cholesky form, see the plugin). One row per selected track; trackIndex points to the hltGeneralTrack row.
 hltGeneralTrackCovTable = cms.EDProducer("HLTTrackCovarianceTableProducer",
     tracks = cms.InputTag("hltGeneralTracks"),
     vertices = cms.InputTag("hltOfflinePrimaryVertices"),
+    pfCandidates = cms.InputTag("hltParticleFlowTmp"),
+    selectAll = cms.bool(False),
     tableName = cms.string("hltGeneralTrackCov"),
     maxVertices = cms.uint32(5),
     minTrackWeight = cms.double(0.),
@@ -92,6 +95,14 @@ hltGeneralTrackCovTable = cms.EDProducer("HLTTrackCovarianceTableProducer",
     skipNonExistingSrc = cms.bool(True),
 )
 
+# Covariance of every muon track (hltPhase2L3MuonIdTracks, the hltMuon table), in the muon order
+hltMuonCovTable = hltGeneralTrackCovTable.clone(
+    tracks = "hltPhase2L3MuonIdTracks",
+    pfCandidates = "",
+    selectAll = True,
+    tableName = "hltMuonCov",
+)
+
 hltCompactTrackAndPFCandidateTables = cms.Sequence(
     hltBeamSpotTable
     + hltGeneralTrackCompactTable
@@ -99,4 +110,5 @@ hltCompactTrackAndPFCandidateTables = cms.Sequence(
     + hltPFCandidateTrackFoldingTable
     + hltGeneralTrackVertexLinkTable
     + hltGeneralTrackCovTable
+    + hltMuonCovTable
 )

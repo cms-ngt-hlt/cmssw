@@ -22,7 +22,7 @@ ALL_FILES="${ALL_FILES%?}"  # drop last comma
 
 TRIGOBJ='process.hltTriggerObjP4Table.triggerEvent=cms.InputTag("hltTriggerSummaryAOD","","@currentProcess")'
 # put the previous tables back in place of the compact ones
-LEGACY='process.hltCompactTrackAndPFCandidateTables.remove(process.hltBeamSpotTable); process.hltCompactTrackAndPFCandidateTables.remove(process.hltGeneralTrackCovTable); process.hltCompactTrackAndPFCandidateTables.remove(process.hltGeneralTrackVertexLinkTable); process.hltCompactTrackAndPFCandidateTables.replace(process.hltGeneralTrackCompactTable, process.hltGeneralTrackTable); process.hltCompactTrackAndPFCandidateTables.replace(process.hltGeneralTrackCompactExtTable, process.hltGeneralTrackExtTable); process.hltCompactTrackAndPFCandidateTables.replace(process.hltPFCandidateTrackFoldingTable, process.hltPFCandidateTable)'
+LEGACY='process.hltCompactTrackAndPFCandidateTables.remove(process.hltBeamSpotTable); process.hltCompactTrackAndPFCandidateTables.remove(process.hltGeneralTrackCovTable); process.hltCompactTrackAndPFCandidateTables.remove(process.hltMuonCovTable); process.hltCompactTrackAndPFCandidateTables.remove(process.hltGeneralTrackVertexLinkTable); process.hltCompactTrackAndPFCandidateTables.replace(process.hltGeneralTrackCompactTable, process.hltGeneralTrackTable); process.hltCompactTrackAndPFCandidateTables.replace(process.hltGeneralTrackCompactExtTable, process.hltGeneralTrackExtTable); process.hltCompactTrackAndPFCandidateTables.replace(process.hltPFCandidateTrackFoldingTable, process.hltPFCandidateTable)'
 
 for layout in compact legacy; do
     CUSTOM="${TRIGOBJ}"

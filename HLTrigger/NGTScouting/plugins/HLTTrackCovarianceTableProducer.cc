@@ -1,8 +1,11 @@
 // HLTTrackCovarianceTableProducer
 //
-// Writes the covariance matrix of the general tracks attached to the first N primary vertices
-// (N = maxVertices, vertices in the order of the vertex collection, i.e. rows 0..N-1 of hltPrimaryVertex).
-// One row per selected track; trackIndex tells which hltGeneralTrack row the matrix belongs to.
+// Writes the covariance matrix of a selection of tracks. Two modes:
+//  - selectAll = false (general tracks): the tracks attached to the first N primary vertices
+//    (N = maxVertices, rows 0..N-1 of hltPrimaryVertex), plus, if pfCandidates is set, the tracks of
+//    the PF muon candidates. One row per selected track; trackIndex is the row of the track table.
+//  - selectAll = true (e.g. the muon tracks): every track, in the order of the collection, so that
+//    row i of this table belongs to row i of the track table; no trackIndex column.
 //
 // The 5x5 covariance of the track parameters (q/p, lambda, phi, dxy, dsz) is stored as
 //     C = S * L * L^T * S
@@ -17,11 +20,14 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "DataFormats/NanoAOD/interface/FlatTable.h"
+#include "DataFormats/ParticleFlowCandidate/interface/PFCandidate.h"
+#include "DataFormats/ParticleFlowCandidate/interface/PFCandidateFwd.h"
 #include "DataFormats/TrackReco/interface/Track.h"
 #include "DataFormats/TrackReco/interface/TrackFwd.h"
 #include "DataFormats/VertexReco/interface/Vertex.h"
@@ -55,6 +61,9 @@ private:
 
   const edm::EDGetTokenT<reco::TrackCollection> tracksToken_;
   const edm::EDGetTokenT<reco::VertexCollection> verticesToken_;
+  const edm::EDGetTokenT<reco::PFCandidateCollection> candsToken_;
+  const bool useCands_;
+  const bool selectAll_;
   const std::string tableName_;
   const unsigned int maxVertices_;
   const double minTrackWeight_;
@@ -66,7 +75,15 @@ private:
 
 HLTTrackCovarianceTableProducer::HLTTrackCovarianceTableProducer(const edm::ParameterSet& params)
     : tracksToken_(consumes(params.getParameter<edm::InputTag>("tracks"))),
-      verticesToken_(consumes(params.getParameter<edm::InputTag>("vertices"))),
+      verticesToken_(params.getParameter<bool>("selectAll")
+                         ? edm::EDGetTokenT<reco::VertexCollection>()
+                         : consumes<reco::VertexCollection>(params.getParameter<edm::InputTag>("vertices"))),
+      candsToken_(params.getParameter<bool>("selectAll") ||
+                          params.getParameter<edm::InputTag>("pfCandidates").label().empty()
+                      ? edm::EDGetTokenT<reco::PFCandidateCollection>()
+                      : consumes<reco::PFCandidateCollection>(params.getParameter<edm::InputTag>("pfCandidates"))),
+      useCands_(!params.getParameter<edm::InputTag>("pfCandidates").label().empty()),
+      selectAll_(params.getParameter<bool>("selectAll")),
       tableName_(params.getParameter<std::string>("tableName")),
       maxVertices_(params.getParameter<unsigned int>("maxVertices")),
       minTrackWeight_(params.getParameter<double>("minTrackWeight")),
@@ -118,43 +135,66 @@ HLTTrackCovarianceTableProducer::Packed HLTTrackCovarianceTableProducer::pack(co
 
 void HLTTrackCovarianceTableProducer::produce(edm::StreamID, edm::Event& iEvent, const edm::EventSetup&) const {
   const auto tracksHandle = iEvent.getHandle(tracksToken_);
-  const auto verticesHandle = iEvent.getHandle(verticesToken_);
-  if (!skipNonExistingSrc_) {
+  if (!skipNonExistingSrc_)
     (void)*tracksHandle;
-    (void)*verticesHandle;
-  }
 
-  std::vector<int16_t> trackIndex, vertexIndex;
-  if (tracksHandle.isValid() && verticesHandle.isValid()) {
+  std::vector<int16_t> trackIndex;
+  if (tracksHandle.isValid() && selectAll_) {
+    trackIndex.resize(tracksHandle->size());
+    for (size_t i = 0; i < trackIndex.size(); ++i)
+      trackIndex[i] = static_cast<int16_t>(i);
+  } else if (tracksHandle.isValid()) {
     const auto& tracks = *tracksHandle;
-    const auto& vertices = *verticesHandle;
     const edm::ProductID tracksId = tracksHandle.id();
     std::vector<bool> taken(tracks.size(), false);
-    size_t nForeign = 0;
-
-    const size_t nVtx = std::min<size_t>(maxVertices_, vertices.size());
-    for (size_t iv = 0; iv < nVtx; ++iv) {
-      const reco::Vertex& vtx = vertices[iv];
-      for (auto it = vtx.tracks_begin(); it != vtx.tracks_end(); ++it) {
-        if (it->id() != tracksId) {
-          ++nForeign;
-          continue;
-        }
-        if (vtx.trackWeight(*it) < minTrackWeight_)
-          continue;
-        const size_t key = it->key();
-        if (key >= tracks.size() || taken[key])
-          continue;
+    auto take = [&](size_t key) {
+      if (key < tracks.size() && !taken[key]) {
         taken[key] = true;
         trackIndex.push_back(static_cast<int16_t>(key));
-        vertexIndex.push_back(static_cast<int16_t>(iv));
+      }
+    };
+
+    // tracks of the first maxVertices vertices
+    const auto verticesHandle = iEvent.getHandle(verticesToken_);
+    if (!skipNonExistingSrc_)
+      (void)*verticesHandle;
+    if (verticesHandle.isValid()) {
+      const auto& vertices = *verticesHandle;
+      size_t nForeign = 0;
+      const size_t nVtx = std::min<size_t>(maxVertices_, vertices.size());
+      for (size_t iv = 0; iv < nVtx; ++iv) {
+        const reco::Vertex& vtx = vertices[iv];
+        for (auto it = vtx.tracks_begin(); it != vtx.tracks_end(); ++it) {
+          if (it->id() != tracksId) {
+            ++nForeign;
+            continue;
+          }
+          if (vtx.trackWeight(*it) >= minTrackWeight_)
+            take(it->key());
+        }
+      }
+      if (nForeign > 0)
+        edm::LogWarning("HLTTrackCovarianceTableProducer")
+            << nForeign << " vertex tracks do not point to the input track collection and are skipped";
+    }
+
+    // tracks of the PF muon candidates
+    if (useCands_) {
+      const auto candsHandle = iEvent.getHandle(candsToken_);
+      if (!skipNonExistingSrc_)
+        (void)*candsHandle;
+      if (candsHandle.isValid()) {
+        for (const auto& cand : *candsHandle) {
+          if (std::abs(cand.pdgId()) != 13)
+            continue;
+          const reco::TrackRef& trk = cand.trackRef();
+          if (trk.isNonnull() && trk.id() == tracksId)
+            take(trk.key());
+        }
       }
     }
-    if (nForeign > 0)
-      edm::LogWarning("HLTTrackCovarianceTableProducer")
-          << nForeign << " vertex tracks do not point to the input track collection and are skipped";
   } else if (skipNonExistingSrc_) {
-    edm::LogWarning("HLTTrackCovarianceTableProducer") << "track or vertex collection not found";
+    edm::LogWarning("HLTTrackCovarianceTableProducer") << "track collection not found";
   }
 
   const size_t nRows = trackIndex.size();
@@ -178,11 +218,14 @@ void HLTTrackCovarianceTableProducer::produce(edm::StreamID, edm::Event& iEvent,
   }
 
   auto table = std::make_unique<nanoaod::FlatTable>(nRows, tableName_, false, false);
-  table->setDoc("Covariance of the general tracks of the first " + std::to_string(maxVertices_) +
-                " primary vertices, parameters (q/p, lambda, phi, dxy, dsz): C = S L L^T S, S = diag(s0..s4), "
+  const std::string what = selectAll_ ? std::string("Covariance of every track, row i <-> row i of the track table")
+                                      : "Covariance of the tracks of the first " + std::to_string(maxVertices_) +
+                                            " primary vertices" + (useCands_ ? " and of the PF muon candidates" : "");
+  table->setDoc(what +
+                ", parameters (q/p, lambda, phi, dxy, dsz): C = S L L^T S, S = diag(s0..s4), "
                 "L lower triangular with L00 = 1, Lii = d_i, Lij = l_ij / 32767");
-  table->addColumn<int16_t>("trackIndex", trackIndex, "index of the track in hltGeneralTrack");
-  table->addColumn<int16_t>("vertexIndex", vertexIndex, "index of the vertex in hltPrimaryVertex");
+  if (!selectAll_)
+    table->addColumn<int16_t>("trackIndex", trackIndex, "index of the track in the track table");
   static const char* const sNames[kN] = {"s0", "s1", "s2", "s3", "s4"};
   static const char* const sDocs[kN] = {"uncertainty of q/p", "uncertainty of lambda", "uncertainty of phi",
                                         "uncertainty of dxy", "uncertainty of dsz"};
@@ -209,6 +252,10 @@ void HLTTrackCovarianceTableProducer::fillDescriptions(edm::ConfigurationDescrip
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("tracks", edm::InputTag("hltGeneralTracks"));
   desc.add<edm::InputTag>("vertices", edm::InputTag("hltOfflinePrimaryVertices"));
+  desc.add<edm::InputTag>("pfCandidates", edm::InputTag(""))
+      ->setComment("if set, also store the tracks of the PF muon candidates (|pdgId| == 13)");
+  desc.add<bool>("selectAll", false)
+      ->setComment("store every track in collection order (no trackIndex); vertices and pfCandidates are ignored");
   desc.add<std::string>("tableName", "hltGeneralTrackCov");
   desc.add<unsigned int>("maxVertices", 5)->setComment("store the tracks of the first maxVertices vertices");
   desc.add<double>("minTrackWeight", 0.)->setComment("minimum weight of the track in the vertex fit");
