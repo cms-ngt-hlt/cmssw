@@ -29,7 +29,8 @@ private:
   // ----------member data ---------------------------
   const bool skipNonExistingSrc_;
   const std::string tableName_;
-  const unsigned int precision_;
+  const int precisionDxy_;
+  const int precisionDz_;
   const edm::EDGetTokenT<std::vector<reco::Track>> tracks_;
   const edm::EDGetTokenT<reco::BeamSpot> beamSpot_;
 };
@@ -41,7 +42,9 @@ private:
 HLTTracksExtraTableProducer::HLTTracksExtraTableProducer(const edm::ParameterSet& params)
     : skipNonExistingSrc_(params.getParameter<bool>("skipNonExistingSrc")),
       tableName_(params.getParameter<std::string>("tableName")),
-      precision_(params.getParameter<int>("precision")),
+      precisionDxy_(params.getParameter<int>("precision")),
+      precisionDz_(params.existsAs<int>("precisionDz") ? params.getParameter<int>("precisionDz")
+                                                       : params.getParameter<int>("precision")),
       tracks_(consumes<std::vector<reco::Track>>(params.getParameter<edm::InputTag>("tracksSrc"))),
       beamSpot_(consumes<reco::BeamSpot>(params.getParameter<edm::InputTag>("beamSpot"))) {
   produces<nanoaod::FlatTable>(tableName_);
@@ -81,8 +84,8 @@ void HLTTracksExtraTableProducer::produce(edm::Event& iEvent, const edm::EventSe
 
   //table for all primary vertices
   auto tracksTable = std::make_unique<nanoaod::FlatTable>(nTracks, tableName_, /*singleton*/ false, /*extension*/ true);
-  tracksTable->addColumn<float>("dzBS", v_dzBS, "tracks dz() w.r.t Beam Spot", precision_);
-  tracksTable->addColumn<float>("dxyBS", v_dxyBS, "tracks dxy() w.r.t Beam Spot", precision_);
+  tracksTable->addColumn<float>("dzBS", v_dzBS, "tracks dz() w.r.t Beam Spot", precisionDz_);
+  tracksTable->addColumn<float>("dxyBS", v_dxyBS, "tracks dxy() w.r.t Beam Spot", precisionDxy_);
   iEvent.put(std::move(tracksTable), tableName_);
 }
 
@@ -95,7 +98,8 @@ void HLTTracksExtraTableProducer::fillDescriptions(edm::ConfigurationDescription
   desc.add<std::string>("tableName")->setComment("name of the flat table ouput");
   desc.add<edm::InputTag>("tracksSrc")->setComment("std::vector<reco::Track> input collections");
   desc.add<edm::InputTag>("beamSpot")->setComment("input BeamSpot collection");
-  desc.add<int>("precision", 7);
+  desc.add<int>("precision", 7)->setComment("mantissa bits of dxyBS (and of dzBS if precisionDz is absent); -1 = full");
+  desc.addOptional<int>("precisionDz")->setComment("mantissa bits of dzBS; -1 = full");
   descriptions.addWithDefaultLabel(desc);
 }
 
