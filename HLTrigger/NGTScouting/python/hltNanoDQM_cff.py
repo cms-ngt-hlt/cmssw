@@ -59,7 +59,17 @@ hltNanoDQM = DQMEDAnalyzer("NanoAODDQM",
                 Plot1D('nTrkLays', 'nTrkLays', 20, 0, 20, 'track # tracker layers'),
                 Plot1D('charge', 'charge', 5, -2, 3, 'track charge'),
                 Plot1D('t0', 't0', 40, -1, 1, 'track t0'),
+                Plot1D('pfPdgId', 'pfPdgId', 501, -250.5, 250.5, 'pdgId of the PF candidate folded into the track (0 = none)'),
+                Plot1D('pfPtRatio', 'pfPtRatio', 40, 0, 2, 'pt of the PF candidate folded into the track / track pt'),
                 *_tpMatchPlots
+            )
+        ),
+        hltBeamSpot = cms.PSet(
+            sels = cms.PSet(),
+            plots = cms.VPSet(
+                Plot1D('x0', 'x0', 50, -0.1, 0.1, 'beam spot x'),
+                Plot1D('y0', 'y0', 50, -0.1, 0.1, 'beam spot y'),
+                Plot1D('z0', 'z0', 50, -5, 5, 'beam spot z'),
             )
         ),
         hltPixelVertex = cms.PSet(

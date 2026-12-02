@@ -30,6 +30,7 @@ from HLTrigger.NGTScouting.hltLayerClusters_cfi import *
 from HLTrigger.NGTScouting.hltSums_cfi import *
 from HLTrigger.NGTScouting.hltTriggerObjects_cff import *
 from HLTrigger.NGTScouting.hltTriggerAcceptFilter_cfi import hltTriggerAcceptFilter,dstTriggerAcceptFilter
+from HLTrigger.NGTScouting.hltCompactNano_cfi import *
 
 ######################################
 # Tables 
@@ -125,8 +126,14 @@ NanoValTables = cms.Sequence(
 ######################################
 
 # NGT Scouting Nano flavour (NANO:@NGTScouting)
+# Tracks and PF candidates are written in the compact layout (hltCompactNano_cfi):
+# no recomputable members, charged PF candidates folded into their general track.
 dstNanoFlavour = cms.Sequence(
-    NanoHltTables.copyAndExclude([hltGsfTracksL1SeededTable])
+    NanoHltTables.copyAndExclude([hltGsfTracksL1SeededTable,
+                                  hltGeneralTrackTable,
+                                  hltGeneralTrackExtTable,
+                                  hltPFCandidateTable])
+    + hltCompactTrackAndPFCandidateTables
 )
 
 # NGT Scouting Nano flavour with MC/HGCal info (NANO:@NGTScoutingVal)
