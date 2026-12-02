@@ -64,6 +64,18 @@ hltNanoDQM = DQMEDAnalyzer("NanoAODDQM",
                 *_tpMatchPlots
             )
         ),
+        hltGeneralTrackCov = cms.PSet(
+            sels = cms.PSet(),
+            plots = cms.VPSet(
+                Plot1D('trackIndex', 'trackIndex', 50, 0, 2500, 'index of the track with a covariance'),
+                Plot1D('vertexIndex', 'vertexIndex', 10, 0, 10, 'index of the vertex of the track'),
+                Plot1D('s3', 's3', 50, 0, 0.05, 'uncertainty of dxy'),
+                Plot1D('s4', 's4', 50, 0, 0.05, 'uncertainty of dsz'),
+                Plot1D('d1', 'd1', 50, 0, 1, 'Cholesky diagonal L11'),
+                Plot1D('d4', 'd4', 50, 0, 1, 'Cholesky diagonal L44'),
+                Plot1D('l42', 'l42', 50, -32767, 32767, 'Cholesky element L42 x 32767'),
+            )
+        ),
         hltBeamSpot = cms.PSet(
             sels = cms.PSet(),
             plots = cms.VPSet(

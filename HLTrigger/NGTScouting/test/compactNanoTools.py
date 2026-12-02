@@ -5,7 +5,9 @@ In the compact layout
   - hltGeneralTrack has no vx, vy, vz, dXY, dZ, t0: they follow from dxyBS, dzBS, eta, phi and the
     one-row hltBeamSpot table (x0, y0, z0);
   - the charged PF candidates on a general track are folded into it (hltGeneralTrack_pfPdgId != 0,
-    hltGeneralTrack_pfPtRatio); hltPFCandidate only holds the candidates that are not on a track.
+    hltGeneralTrack_pfPtRatio); hltPFCandidate only holds the candidates that are not on a track;
+  - hltGeneralTrackCov holds the covariance of the tracks of the first N primary vertices, as
+    C = S L L^T S (see unpack_covariance); trackIndex points to the hltGeneralTrack row.
 
 Functions work on numpy arrays of ONE event, so they can be used from a PyROOT event loop
 (np.asarray(event.hltGeneralTrack_dxyBS)) as well as from uproot.
@@ -62,6 +64,80 @@ def rebuild_pf_candidates(trk_pt, trk_eta, trk_phi, trk_charge, trk_pfPdgId, trk
     return dict(pt=pt, eta=eta, phi=phi, pdgId=pdgId, charge=charge, mass=mass, trackIndex=trackIndex)
 
 
+# ----------------------------------------------------------------------------------------------
+# track covariance (hltGeneralTrackCov), parameters (q/p, lambda, phi, dxy, dsz)
+# ----------------------------------------------------------------------------------------------
+
+COV_OFFDIAG = [(i, j) for i in range(1, 5) for j in range(i)]  # l10, l20, l21, l30, ... l43
+COV_SCALE = 32767.0
+
+
+def _round_mantissa(x, bits):
+    """Same rounding as MiniFloatConverter::reduceMantissaToNbitsRounding (bits < 0: untouched)."""
+    x = np.atleast_1d(np.asarray(x, dtype=np.float32))
+    if bits < 0 or bits >= 23:
+        return x
+    shift = np.uint32(23 - bits)
+    mask = np.uint32((0xFFFFFFFF >> int(shift)) << int(shift))
+    test = np.uint32(1 << (int(shift) - 1))
+    maxn = np.uint32((1 << bits) - 2)
+    i32 = x.view(np.uint32).copy()
+    mant = (i32 & np.uint32(0x007FFFFF)) >> shift
+    mant = np.where(mant < maxn, mant + np.uint32(1), mant).astype(np.uint32)
+    up = (i32 & np.uint32(0xFF800000)) | (mant << shift)
+    out = np.where((i32 & test) != 0, up, i32 & mask).astype(np.uint32)
+    return out.view(np.float32)
+
+
+def pack_covariance(cov, sigmaBits=12, diagBits=12, diagFloor=1e-3):
+    """Python mirror of HLTTrackCovarianceTableProducer::pack, for one 5x5 matrix.
+    Returns s (5), d (4), l (10 int16) as stored in the table."""
+    cov = np.asarray(cov, dtype=np.float64)
+    var = np.diag(cov)
+    s = np.where(var > 0, np.sqrt(np.clip(var, 0, None)), 0.0)
+    r = np.eye(5)
+    for i in range(5):
+        for j in range(5):
+            if i != j and s[i] > 0 and s[j] > 0:
+                r[i, j] = cov[i, j] / (s[i] * s[j])
+    L = np.zeros((5, 5))
+    for i in range(5):
+        for j in range(i):
+            L[i, j] = np.clip((r[i, j] - np.dot(L[i, :j], L[j, :j])) / L[j, j], -1, 1)
+        d2 = r[i, i] - np.dot(L[i, :i], L[i, :i])
+        L[i, i] = max(np.sqrt(d2) if d2 > 0 else 0.0, diagFloor)
+    d = np.array([L[i, i] for i in range(1, 5)])
+    l = np.array([np.round(np.clip(L[i, j], -1, 1) * COV_SCALE) for i, j in COV_OFFDIAG]).astype(np.int16)
+    return _round_mantissa(s, sigmaBits), _round_mantissa(d, diagBits), l
+
+
+def unpack_covariance(s, d, l):
+    """Rebuild the covariance matrices from the hltGeneralTrackCov columns.
+
+    s: (n, 5) uncertainties s0..s4; d: (n, 4) diagonal d1..d4; l: (n, 10) l10, l20, l21, ... l43.
+    Returns an (n, 5, 5) array. Order of the parameters: q/p, lambda, phi, dxy, dsz."""
+    s = np.atleast_2d(np.asarray(s, dtype=np.float64))
+    d = np.atleast_2d(np.asarray(d, dtype=np.float64))
+    l = np.atleast_2d(np.asarray(l, dtype=np.float64))
+    n = s.shape[0]
+    L = np.zeros((n, 5, 5))
+    L[:, 0, 0] = 1.0
+    for k in range(4):
+        L[:, k + 1, k + 1] = d[:, k]
+    for k, (i, j) in enumerate(COV_OFFDIAG):
+        L[:, i, j] = l[:, k] / COV_SCALE
+    R = L @ np.transpose(L, (0, 2, 1))
+    return s[:, :, None] * R * s[:, None, :]
+
+
+def covariance_columns(arrays, i):
+    """(s, d, l) of event i from a dict of hltGeneralTrackCov_* arrays (uproot, library='np')."""
+    s = np.stack([arrays[f"hltGeneralTrackCov_s{k}"][i] for k in range(5)], axis=1)
+    d = np.stack([arrays[f"hltGeneralTrackCov_d{k}"][i] for k in range(1, 5)], axis=1)
+    l = np.stack([arrays[f"hltGeneralTrackCov_l{a}{b}"][i] for a, b in COV_OFFDIAG], axis=1)
+    return s, d, l
+
+
 def _charge_from_pdgId(pdgId):
     """PF pdgId convention: 211 is pi+, 11 is e-, 13 is mu-; neutrals (22, 130, 1, 2) have charge 0."""
     pdgId = np.asarray(pdgId)
@@ -86,7 +162,10 @@ def _closure(compact, full, maxEvents):
     keyf = tf.arrays(["run", "luminosityBlock", "event"], library="np")
     indexf = {k: i for i, k in enumerate(zip(keyf["run"], keyf["luminosityBlock"], keyf["event"]))}
 
-    c = tc.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*", "hltBeamSpot_*"], library="np")
+    c = tc.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*", "hltBeamSpot_*", "hltGeneralTrackCov_*"],
+                  library="np")
+    hasCov = "hltGeneralTrackCov_s0" in c
+    nCov = nCovBad = 0
     f = tf.arrays(filter_name=["hltGeneralTrack_*", "hltPFCandidate_*"], library="np")
 
     nEv = nBadRef = nBadCand = 0
@@ -114,6 +193,18 @@ def _closure(compact, full, maxEvents):
         worstRef = max(worstRef, d)
         nBadRef += int(d > 1e-3)
 
+        if hasCov:
+            # every matrix positive definite, every track index valid and used once
+            idx = np.asarray(c["hltGeneralTrackCov_trackIndex"][ic])
+            nTrk = len(c["hltGeneralTrack_pt"][ic])
+            if len(idx):
+                cov = unpack_covariance(*covariance_columns(c, ic))
+                eig = np.linalg.eigvalsh(cov)
+                nCov += len(idx)
+                nCovBad += int(np.sum(eig.min(axis=1) <= 0))
+                if idx.min() < 0 or idx.max() >= nTrk or len(np.unique(idx)) != len(idx):
+                    nCovBad += 1
+
         rebuilt = rebuild_pf_candidates(
             c["hltGeneralTrack_pt"][ic], c["hltGeneralTrack_eta"][ic], c["hltGeneralTrack_phi"][ic],
             c["hltGeneralTrack_charge"][ic], c["hltGeneralTrack_pfPdgId"][ic], c["hltGeneralTrack_pfPtRatio"][ic],
@@ -133,6 +224,9 @@ def _closure(compact, full, maxEvents):
     print(f"events compared                         : {nEv}")
     print(f"worst reference-point difference (cm)   : {worstRef:.3g}  (events above 1e-3 cm: {nBadRef})")
     print(f"events whose rebuilt candidates differ  : {nBadCand}")
+    if hasCov:
+        print(f"track covariances checked               : {nCov}, not positive definite or bad index: {nCovBad}")
+        nBadCand += nCovBad
     if nEv == 0:
         print("no event in common between the two files")
         return 1

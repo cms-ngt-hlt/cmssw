@@ -4,9 +4,9 @@
 #   step2: re-run the HLT (NGTScouting menu), write the compact NANO and an EDM file with every product
 #   step3: from the same EDM file, write the full NANO tables (NANO:@Phase2HLT) as the reference
 #   checks:
-#     - the compact NANO has the new columns and not the dropped ones
+#     - the compact NANO has the new columns (incl. hltGeneralTrackCov) and not the dropped ones
 #     - closure: recomputed track reference point and rebuilt PF candidates against the full NANO
-#       (compactNanoTools.py, needs uproot)
+#       (compactNanoTools.py, needs uproot); covariances positive definite, valid track indices
 #     - size report: bytes per event of the track and PF candidate branches in the two files
 #
 # Usage: testCompactNGTScoutingNano.sh [unitTest]
@@ -88,7 +88,9 @@ bf = {b.GetName() for b in tf.GetListOfBranches()}
 
 errors = []
 for b in ("hltGeneralTrack_pfPdgId", "hltGeneralTrack_pfPtRatio", "hltGeneralTrack_dxyBS", "hltGeneralTrack_dzBS",
-          "hltBeamSpot_x0", "hltBeamSpot_y0", "hltBeamSpot_z0", "hltPFCandidate_pt", "hltPFCandidate_pdgId"):
+          "hltBeamSpot_x0", "hltBeamSpot_y0", "hltBeamSpot_z0", "hltPFCandidate_pt", "hltPFCandidate_pdgId",
+          "hltGeneralTrackCov_trackIndex", "hltGeneralTrackCov_vertexIndex", "hltGeneralTrackCov_s0",
+          "hltGeneralTrackCov_d4", "hltGeneralTrackCov_l43"):
     if b not in bc:
         errors.append(f"missing in the compact NANO: {b}")
 for b in ("hltGeneralTrack_vx", "hltGeneralTrack_vy", "hltGeneralTrack_vz", "hltGeneralTrack_dXY",
@@ -127,7 +129,8 @@ if nc and nf:
     print(f"{'compressed bytes / event':32s} {'compact':>10s} {'full':>10s}")
     for label, prefixes in (("hltGeneralTrack", ("hltGeneralTrack_", "nhltGeneralTrack")),
                             ("hltPFCandidate", ("hltPFCandidate_", "nhltPFCandidate")),
-                            ("hltBeamSpot", ("hltBeamSpot_",))):
+                            ("hltBeamSpot", ("hltBeamSpot_",)),
+                            ("hltGeneralTrackCov", ("hltGeneralTrackCov_", "nhltGeneralTrackCov"))):
         print(f"{label:32s} {bytesPerEvent(tc, prefixes, nc):10.0f} {bytesPerEvent(tf, prefixes, nf):10.0f}")
     print(f"{'Events tree, all branches':32s} {tc.GetZipBytes() / nc:10.0f} {tf.GetZipBytes() / nf:10.0f}")
 
