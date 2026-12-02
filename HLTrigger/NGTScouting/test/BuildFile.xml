@@ -1,4 +1,4 @@
 <environment>
   <test name="testProduceNanoHLT" command="testNanohltDQM.sh unitTest"/>
+  <test name="testCompactNGTScoutingNano" command="testCompactNGTScoutingNano.sh unitTest"/>
 </environment>
-
